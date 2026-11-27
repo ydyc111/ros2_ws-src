@@ -24,6 +24,10 @@ setup(
             'ik_arm_grab_node = dofbot_ik_control.ik_arm_grab_node:main',
             'gamepad_node = dofbot_ik_control.gamepad_node:main',
             'ik_arm_gamepad_node = dofbot_ik_control.ik_arm_gamepad_node:main',
+            'look_then_move_node = dofbot_ik_control.look_then_move_node:main',
+            'auto_scan_node = dofbot_ik_control.auto_scan_node:main',
+            'auto2_scan_node = dofbot_ik_control.auto2_scan_node:main',
+            'bc_inference_node = dofbot_ik_control.bc_inference_node:main',
         ],
     },
 )

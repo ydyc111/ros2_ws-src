@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+import rclpy
+from rclpy.node import Node
+from sensor_msgs.msg import Image
+from cv_bridge import CvBridge
+import cv2
+import numpy as np
+import onnxruntime as ort
+import time
+from Arm_Lib import Arm_Device
+
+class BCInferenceNode(Node):
+    def __init__(self):
+        super().__init__('bc_inference_node')
+        self.bridge = CvBridge()
+        
+        model_path = '/home/smp/models/robot_bc.onnx'
+        self.session = ort.InferenceSession(model_path, providers=['CPUExecutionProvider'])
+        self.input_name = self.session.get_inputs()[0].name
+        
+        self.arm = Arm_Device()
+        time.sleep(0.5)
+        
+        self.OBSERVE_ANGLES = [90, 91, 15, 0, 90, 30]
+        self.get_logger().info("归位到观察姿态...")
+        for i in range(6):
+            self.arm.Arm_serial_servo_write(i+1, self.OBSERVE_ANGLES[i], 500)
+            time.sleep(0.15)
+        time.sleep(1.5)
+        
+        self.last_angles = list(self.OBSERVE_ANGLES)
+        self.last_time = time.time()
+        
+        self.state = 'APPROACH' 
+        self.state_timer = 0.0
+        self.approach_start_time = 0.0
+        
+        # =====================================================
+        # ★ 核心方向配置：小臂(s3)向低角度下探
+        # =====================================================
+        self.DIR_S3 = -1  # -1 表示角度减小（下探），如果是反向请改成 1
+        
+        self.sub_img = self.create_subscription(Image, '/image_raw', self.img_cb, 10)
+        self.get_logger().info('=== VLA 强压下探版启动 ===')
+
+    def img_cb(self, msg):
+        now = time.time()
+        if now - self.last_time < 0.2: # 5Hz 限频
+            return
+        self.last_time = now
+
+        try:
+            frame = self.bridge.imgmsg_to_cv2(msg, 'bgr8')
+        except Exception:
+            return
+        
+        # 预处理
+        img_resized = cv2.resize(frame, (224, 224))
+        img_rgb = cv2.cvtColor(img_resized, cv2.COLOR_BGR2RGB)
+        img = img_rgb.astype(np.float32) / 255.0
+        mean = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+        std = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+        img = (img - mean) / std
+        img = img.transpose(2, 0, 1)
+        img = np.expand_dims(img, axis=0)
+        img = img.astype(np.float32)
+        
+        cv2.imshow("Model View", img_resized)
+        cv2.waitKey(1)
+        
+        # 推理
+        try:
+            outputs = self.session.run(None, {self.input_name: img})[0][0]
+            pred_angles = outputs * 180.0
+        except Exception as e:
+            return
+        
+        # 平滑滤波
+        smooth_angles = []
+        for i in range(6):
+            target = pred_angles[i]
+            if abs(target - self.last_angles[i]) > 4.0:
+                target = self.last_angles[i] + 4.0 * np.sign(target - self.last_angles[i])
+            final_val = int(0.8 * self.last_angles[i] + 0.2 * target)
+            final_val = max(0, min(180, final_val))
+            smooth_angles.append(final_val)
+
+        # ================= 状态机逻辑 =================
+        if self.state == 'APPROACH':
+            self.last_angles = smooth_angles
+            if self.approach_start_time == 0.0:
+                self.approach_start_time = now
+                
+            # 当模型预测大臂或小臂差不多到位，或者超时 3 秒，进入强制下探
+            if smooth_angles[1] < 85 or smooth_angles[2] < 25 or (now - self.approach_start_time > 3.0):
+                self.state = 'FORCE_DOWN'
+                self.state_timer = now
+                self.get_logger().info('🚀 视觉定位完成，开始强制小臂下探 1~2cm！')
+
+        elif self.state == 'FORCE_DOWN':
+            # ★ 强制小臂 s3 往下压！
+            # 每次循环强制减去 4 度 (根据 5Hz 频率，1.2秒能下探 24度，足够压下1~2cm)
+            self.last_angles[2] += 4 * self.DIR_S3 
+            
+            # 大臂稍微配合往下压一点点（减半）
+            self.last_angles[1] += 1 * self.DIR_S3 
+            
+            # 安全限幅，别把桌子扎穿
+            self.last_angles[2] = max(0, min(90, self.last_angles[2]))
+            self.last_angles[1] = max(40, min(120, self.last_angles[1]))
+            
+            smooth_angles = list(self.last_angles)
+            
+            # 下探持续 1.2 秒后，执行抓取
+            if now - self.state_timer > 1.2:
+                self.state = 'GRAB'
+                self.state_timer = now
+                smooth_angles[5] = 165  # 强制闭合并加大力度！
+                self.get_logger().info('🤏 下探到位，死死闭合夹爪！')
+
+        elif self.state == 'GRAB':
+            smooth_angles = list(self.last_angles)
+            smooth_angles[5] = 165 # 保持闭合
+            if now - self.state_timer > 1.0: 
+                self.state = 'RETREAT'
+                self.get_logger().info('⬆️ 夹紧完毕，强行抬臂！')
+        
+        elif self.state == 'RETREAT':
+            smooth_angles = list(self.last_angles)
+            smooth_angles[5] = 165
+            # 强行恢复高度
+            self.last_angles[2] -= 4 * self.DIR_S3
+            self.last_angles[1] -= 2 * self.DIR_S3
+            smooth_angles[1] = self.last_angles[1]
+            smooth_angles[2] = self.last_angles[2]
+            
+            if smooth_angles[1] >= 90 or smooth_angles[2] >= 15:
+                self.state = 'APPROACH'
+                self.approach_start_time = now
+                self.last_angles = list(self.OBSERVE_ANGLES) # 彻底复位
+                self.get_logger().info('🔄 复位，准备下一次')
+
+        # 下发指令
+        try:
+            for i in range(6):
+                self.arm.Arm_serial_servo_write(i+1, smooth_angles[i], 150)
+                time.sleep(0.015)
+        except Exception:
+            pass
+            
+        self.get_logger().info(f'状态: {self.state} | 动作: {smooth_angles}')
+
+def main(args=None):
+    rclpy.init(args=args)
+    node = BCInferenceNode()
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.destroy_node()
+        cv2.destroyAllWindows()
+        rclpy.shutdown()
+
+if __name__ == '__main__':
+    main()

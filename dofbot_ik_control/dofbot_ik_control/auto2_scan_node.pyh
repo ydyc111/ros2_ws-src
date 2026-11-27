@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+import rclpy
+from rclpy.node import Node
+from std_msgs.msg import Float32MultiArray
+import time
+import threading
+from Arm_Lib import Arm_Device
+
+
+class Auto2ScanNode(Node):
+    def __init__(self):
+        super().__init__('auto2_scan_node')
+
+        # 慢速扫视
+        self.s1_min, self.s1_max, self.s1_step = 30.0, 150.0, 2.0
+        self.s3_min, self.s3_max, self.s3_step = 15.0, 60.0, 2.0
+        self.SCAN_DELAY = 0.1
+
+        # 无脑接收，不管置信度
+        self.MIN_CONF = 0.1
+        
+        # 极宽居中范围（±100像素内都算对准）
+        self.CENTER_ERR_X = 100.0
+        self.CENTER_ERR_Y = 100.0
+        self.CENTERING_TIMEOUT = 8.0
+
+        self.cur_s1, self.cur_s2, self.cur_s3 = 90.0, 91.0, 15.0
+        self.cur_s4, self.cur_s5 = 0.0, 90.0
+
+        self.state = 'SCANNING'
+        self.last_detect_time = 0.0
+        self.centering_start_time = 0.0
+
+        self.lock = threading.Lock()
+
+        self.arm = Arm_Device()
+        time.sleep(0.5)
+        self.arm.Arm_serial_servo_write(6, 30, 500)
+
+        self.sub_target = self.create_subscription(Float32MultiArray, '/custom_target', self.vision_cb, 10)
+
+        self.get_logger().info('=== 广域搜索 (形状态打分版) ===')
+        threading.Thread(target=self.scan_loop, daemon=True).start()
+
+    def vision_cb(self, msg):
+        if len(msg.data) < 4: return
+        cx, cy, w_px, h_px, conf = msg.data
+        now = time.time()
+
+        with self.lock:
+            self.last_detect_time = now
+
+            if self.state == 'SCANNING':
+                self.state = 'CENTERING'
+                self.centering_start_time = now
+                self.get_logger().info(f'🎯 抓到目标，准备居中 (cx={cx:.0f})')
+
+            elif self.state == 'CENTERING':
+                err_x = cx - 320.0
+                err_y = cy - 240.0
+
+                if abs(err_x) < self.CENTER_ERR_X and abs(err_y) < self.CENTER_ERR_Y:
+                    self.state = 'LOCKED'
+                    self.get_logger().info('========================================')
+                    self.get_logger().info('🔒 已锁定目标！')
+                    self.get_logger().info('========================================')
+                else:
+                    d_s1 = max(-3.0, min(3.0, -err_x * 0.05))
+                    d_s3 = max(-2.0, min(2.0, err_y * 0.02))
+                    self.cur_s1 = max(0.0, min(180.0, self.cur_s1 + d_s1))
+                    self.cur_s3 = max(10.0, min(90.0, self.cur_s3 + d_s3))
+
+    def scan_loop(self):
+        dirs = {'s1': 1, 's3': 1}
+        while rclpy.ok():
+            with self.lock:
+                state = self.state
+
+            if state == 'SCANNING':
+                with self.lock:
+                    self.cur_s1 += dirs['s1'] * self.s1_step
+                    if self.cur_s1 >= self.s1_max: self.cur_s1 = self.s1_max; dirs['s1'] = -1
+                    elif self.cur_s1 <= self.s1_min: self.cur_s1 = self.s1_min; dirs['s1'] = 1
+
+                    self.cur_s3 += dirs['s3'] * self.s3_step
+                    if self.cur_s3 >= self.s3_max: self.cur_s3 = self.s3_max; dirs['s3'] = -1
+                    elif self.cur_s3 <= self.s3_min: self.cur_s3 = self.s3_min; dirs['s3'] = 1
+
+                    snap = [self.cur_s1, self.cur_s2, self.cur_s3, self.cur_s4, self.cur_s5]
+
+                for i, ang in enumerate(snap):
+                    self.arm.Arm_serial_servo_write(i + 1, int(ang), 100)
+                time.sleep(self.SCAN_DELAY)
+
+            elif state == 'CENTERING':
+                with self.lock:
+                    now = time.time()
+                    if now - self.centering_start_time > self.CENTERING_TIMEOUT:
+                        self.get_logger().warn('⏱ 居中超时，恢复扫描')
+                        self.state = 'SCANNING'
+                        continue
+                    snap = [self.cur_s1, self.cur_s2, self.cur_s3, self.cur_s4, self.cur_s5]
+
+                for i, ang in enumerate(snap):
+                    self.arm.Arm_serial_servo_write(i + 1, int(ang), 150)
+                time.sleep(0.1)
+
+            elif state == 'LOCKED':
+                time.sleep(0.5)
+
+def main(args=None):
+    rclpy.init(args=args)
+    node = Auto2ScanNode()
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()
+
+if __name__ == '__main__':
+    main()

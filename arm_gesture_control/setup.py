@@ -17,17 +17,14 @@ setup(
     maintainer_email='smp@todo.todo',
     description='TODO: Package description',
     license='TODO: License declaration',
-    extras_require={
-        'test': [
-            'pytest',
-        ],
-    },
+    tests_require=['pytest'],
     entry_points={
         'console_scripts': [
             'gesture_arm_node = arm_gesture_control.gesture_arm_node:main',
             'co_gesture_arm_node = arm_gesture_control.co_gesture_arm_node:main',
-            'custom_yolo_node = arm_gesture_control.custom_yolo_node:main',          # 新增
-            'co_custom_arm_node = arm_gesture_control.co_custom_arm_node:main',      # 新增        
+            'custom_yolo_node = arm_gesture_control.custom_yolo_node:main',
+            'co_custom_arm_node = arm_gesture_control.co_custom_arm_node:main',
+            'custom2_yolo_node = arm_gesture_control.custom2_yolo_node:main',
         ],
     },
 )
