@@ -25,6 +25,11 @@ setup(
     entry_points={
         'console_scripts': [
             'face_behavior_node = face_behavior_detector.face_behavior_node:main',
+            'face_behavior_node_renew = face_behavior_detector.face_behavior_node_renew:main',
+            'piper_tts_node = face_behavior_detector.piper_tts_node:main',
+            'voice_psych_node = face_behavior_detector.voice_psych_node:main',
+            'robot_brain_node = face_behavior_detector.robot_brain_node:main', # 新增
+            'dialog_monitor_node  = face_behavior_detector.dialog_monitor_node:main',   # ← 新增
         ],
     },
 )

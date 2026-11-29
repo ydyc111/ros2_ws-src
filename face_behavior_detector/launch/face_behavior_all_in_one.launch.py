@@ -19,11 +19,11 @@ def generate_launch_description():
                 "framerate": 30.0,
             }],
         ),
-        # 2. 启动面部分析节点
+        # 2. 启动面部分析节点更新renew
         Node(
             package="face_behavior_detector",
-            executable="face_behavior_node",
-            name="face_behavior_node",
+            executable="face_behavior_node_renew",
+            name="face_behavior_node_renew",
             output="screen",
             parameters=[{
                 "model_path": model,
