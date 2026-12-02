@@ -30,6 +30,8 @@ setup(
             'voice_psych_node = face_behavior_detector.voice_psych_node:main',
             'robot_brain_node = face_behavior_detector.robot_brain_node:main', # 新增
             'dialog_monitor_node  = face_behavior_detector.dialog_monitor_node:main',   # ← 新增
+            'book_agent_node = face_behavior_detector.book_agent_node:main',
+            'stitch_node = face_behavior_detector.stitch_node:main',
         ],
     },
 )
