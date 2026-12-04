@@ -34,6 +34,7 @@ setup(
             'stitch_node = face_behavior_detector.stitch_node:main',
             'book_reader_agent = face_behavior_detector.book_reader_agent:main',
             'book_dialog_node = face_behavior_detector.book_dialog_node:main',
+            'book_scanner_agent = face_behavior_detector.book_scanner_agent:main',
         ],
     },
 )
