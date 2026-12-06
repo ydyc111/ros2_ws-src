@@ -35,6 +35,10 @@ setup(
             'book_reader_agent = face_behavior_detector.book_reader_agent:main',
             'book_dialog_node = face_behavior_detector.book_dialog_node:main',
             'book_scanner_agent = face_behavior_detector.book_scanner_agent:main',
+            'voice_segment_node = face_behavior_detector.voice_segment_node:main',
+            'voice_robust_asr_node = face_behavior_detector.voice_robust_asr_node:main',
+            'robot_brain_robust_node = face_behavior_detector.robot_brain_robust_node:main',
+            'piper_tts_robust_node = face_behavior_detector.piper_tts_robust_node:main',  # 新增
         ],
     },
 )
