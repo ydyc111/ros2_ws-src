@@ -39,6 +39,7 @@ setup(
             'voice_robust_asr_node = face_behavior_detector.voice_robust_asr_node:main',
             'robot_brain_robust_node = face_behavior_detector.robot_brain_robust_node:main',
             'piper_tts_robust_node = face_behavior_detector.piper_tts_robust_node:main',  # 新增
+            'voice_intent_router_node = face_behavior_detector.voice_intent_router_node:main',
         ],
     },
 )
