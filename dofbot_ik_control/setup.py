@@ -29,6 +29,7 @@ setup(
             'auto2_scan_node = dofbot_ik_control.auto2_scan_node:main',
             'bc_inference_node = dofbot_ik_control.bc_inference_node:main',
             'bc_inference_new_node = dofbot_ik_control.bc_inference_new_node:main',
+            'bc_inference_adjust_node = dofbot_ik_control.bc_inference_adjust_node:main',
         ],
     },
 )
